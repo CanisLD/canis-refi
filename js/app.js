@@ -154,6 +154,38 @@ function drawChart(state) {
   ctx.fill();
   ctx.restore();
 
+  // Dotted guide lines from the y axis to each final cumulative payment,
+  // with the exact totals labeled on the axis.
+  const finals = [
+    { monthly: keepMonthly, total: keepTotal, color: keepColor },
+    { monthly: refiMonthly, total: refiTotal, color: refiColor },
+  ].filter(({ monthly }) => monthly.length > 0);
+  ctx.save();
+  ctx.setLineDash([3, 4]);
+  ctx.lineWidth = 1.5;
+  for (const { monthly, total, color } of finals) {
+    ctx.strokeStyle = color;
+    ctx.beginPath();
+    ctx.moveTo(pad.left, y(total));
+    ctx.lineTo(x(monthly.length), y(total));
+    ctx.stroke();
+  }
+  ctx.restore();
+  const labelYs = finals.map(({ total }) => y(total) + 4);
+  if (labelYs.length === 2 && Math.abs(labelYs[0] - labelYs[1]) < 15) {
+    const mid = (labelYs[0] + labelYs[1]) / 2;
+    const order = labelYs[0] < labelYs[1] ? [0, 1] : [1, 0];
+    labelYs[order[0]] = mid - 8;
+    labelYs[order[1]] = mid + 8;
+  }
+  ctx.font = 'bold 12px system-ui, sans-serif';
+  ctx.textAlign = 'right';
+  finals.forEach(({ total, color }, i) => {
+    ctx.fillStyle = color;
+    ctx.fillText(money.format(total), pad.left - 8, labelYs[i]);
+  });
+  ctx.font = '12px system-ui, sans-serif';
+
   // Cumulative payment lines (per period, unsampled).
   const series = [
     { monthly: keepMonthly, color: keepColor },
