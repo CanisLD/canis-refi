@@ -9,6 +9,10 @@ const form = document.getElementById('inputs');
 const errorEl = document.getElementById('error');
 const summaryEl = document.getElementById('summary');
 const tableBody = document.querySelector('#results tbody');
+const originalAmortBody = document.querySelector('#originalAmort tbody');
+const originalAmortFoot = document.querySelector('#originalAmort tfoot');
+const refinancedAmortBody = document.querySelector('#refinancedAmort tbody');
+const refinancedAmortFoot = document.querySelector('#refinancedAmort tfoot');
 const canvas = document.getElementById('chart');
 const diffCanvas = document.getElementById('diffChart');
 
@@ -476,6 +480,55 @@ function drawCharts(state) {
   drawDiffChart(state);
 }
 
+
+/**
+ * Full amortization schedule for one loan over its own term:
+ * per period payment split into interest and principal, with the
+ * remaining balance. Periods count from the start of that loan.
+ */
+function amortizationTable(loan) {
+  const { amount, interestRate, paymentFrequency, numberOfTerms } = loan.loanDetails;
+  const periods = Math.round(numberOfTerms * paymentFrequency);
+  const periodicRate = interestRate / paymentFrequency;
+  const payment = monthlyPayment(loan);
+  let balance = amount;
+  let totalInterest = 0;
+  const rows = [];
+  for (let period = 1; period <= periods; period++) {
+    const interest = balance * periodicRate;
+    const principal = payment - interest;
+    balance = Math.max(balance - principal, 0);
+    totalInterest += interest;
+    rows.push(`<tr>
+      <td>${period}</td>
+      <td>${moneyExact.format(payment)}</td>
+      <td>${moneyExact.format(interest)}</td>
+      <td>${moneyExact.format(principal)}</td>
+      <td>${moneyExact.format(balance)}</td>
+    </tr>`);
+  }
+  const foot = `<tr>
+    <td>Total</td>
+    <td>${moneyExact.format(payment * periods)}</td>
+    <td>${moneyExact.format(totalInterest)}</td>
+    <td>${moneyExact.format(amount)}</td>
+    <td></td>
+  </tr>`;
+  return { rows: rows.join(''), foot };
+}
+
+// Tab switching for the table panels.
+for (const button of document.querySelectorAll('.tabs button')) {
+  button.addEventListener('click', () => {
+    for (const other of document.querySelectorAll('.tabs button')) {
+      other.setAttribute('aria-selected', String(other === button));
+    }
+    for (const panel of document.querySelectorAll('.tab-panel')) {
+      panel.hidden = panel.id !== `tab-${button.dataset.tab}`;
+    }
+  });
+}
+
 function render() {
   const currentLoan = readLoan('current');
   const refinanceLoan = readLoan('refinance');
@@ -490,6 +543,10 @@ function render() {
       'and "show every Nth period" must be at least 1.';
     summaryEl.innerHTML = '';
     tableBody.innerHTML = '';
+    originalAmortBody.innerHTML = '';
+    originalAmortFoot.innerHTML = '';
+    refinancedAmortBody.innerHTML = '';
+    refinancedAmortFoot.innerHTML = '';
     chartState = null;
     canvas.getContext('2d').clearRect(0, 0, canvas.width, canvas.height);
     diffCanvas.getContext('2d').clearRect(0, 0, diffCanvas.width, diffCanvas.height);
@@ -556,6 +613,13 @@ function render() {
     </tr>`);
   }
   tableBody.innerHTML = rows.join('');
+
+  const originalAmort = amortizationTable(currentLoan);
+  originalAmortBody.innerHTML = originalAmort.rows;
+  originalAmortFoot.innerHTML = originalAmort.foot;
+  const refinancedAmort = amortizationTable(refinanceLoan);
+  refinancedAmortBody.innerHTML = refinancedAmort.rows;
+  refinancedAmortFoot.innerHTML = refinancedAmort.foot;
 }
 
 form.addEventListener('input', render);

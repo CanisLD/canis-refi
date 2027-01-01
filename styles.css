@@ -72,3 +72,19 @@ th:first-child, td:first-child { text-align: left; }
 th { font-size: 0.85rem; color: var(--muted); }
 td.negative { color: #16a34a; }
 footer { color: var(--muted); font-size: 0.88rem; margin-top: 2rem; max-width: 75ch; }
+
+.tabs { display: flex; gap: 0.25rem; margin: 1.5rem 0 0; border-bottom: 1px solid var(--border); }
+.tabs button {
+  font: inherit; cursor: pointer; padding: 0.5rem 0.9rem;
+  background: none; border: 1px solid transparent; border-bottom: none;
+  border-radius: 0.5rem 0.5rem 0 0; color: var(--muted);
+}
+.tabs button[aria-selected="true"] {
+  color: var(--fg); font-weight: 600;
+  border-color: var(--border); background: var(--bg);
+  margin-bottom: -1px;
+}
+.tab-panel { max-height: 32rem; overflow-y: auto; }
+.tab-panel table { margin-top: 0; }
+.tab-panel thead th { position: sticky; top: 0; background: var(--bg); }
+.tab-panel tfoot td { font-weight: 600; border-top: 2px solid var(--border); }

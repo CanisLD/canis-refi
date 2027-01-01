@@ -53,6 +53,13 @@
   <canvas id="chart" width="900" height="420"></canvas>
   <canvas id="diffChart" width="900" height="240"></canvas>
 
+  <div class="tabs" role="tablist">
+    <button type="button" role="tab" data-tab="comparison" aria-selected="true">Comparison</button>
+    <button type="button" role="tab" data-tab="original" aria-selected="false">Original loan amortization</button>
+    <button type="button" role="tab" data-tab="refinanced" aria-selected="false">Refinanced loan amortization</button>
+  </div>
+
+  <section id="tab-comparison" class="tab-panel">
   <table id="results">
     <thead>
       <tr>
@@ -64,14 +71,35 @@
     </thead>
     <tbody></tbody>
   </table>
+  </section>
+
+  <section id="tab-original" class="tab-panel" hidden>
+    <table id="originalAmort">
+      <thead>
+        <tr><th>Period</th><th>Payment</th><th>Interest</th><th>Principal</th><th>Remaining balance</th></tr>
+      </thead>
+      <tbody></tbody>
+      <tfoot></tfoot>
+    </table>
+  </section>
+
+  <section id="tab-refinanced" class="tab-panel" hidden>
+    <table id="refinancedAmort">
+      <thead>
+        <tr><th>Period</th><th>Payment</th><th>Interest</th><th>Principal</th><th>Remaining balance</th></tr>
+      </thead>
+      <tbody></tbody>
+      <tfoot></tfoot>
+    </table>
+  </section>
 
   <footer>
     <p>Periods are payment counts. The current loan runs from its start to
     end period, then the refinance loan takes over. Upfront costs are added
     at each loan's start period. The "keep" total covers the current loan's
     full term; the refinance total covers both segments, so the two totals
-    span different horizons — the per-period difference and break-even
-    point are the like-for-like comparison.</p>
+    span different horizons — the per-period difference is the
+    like-for-like comparison.</p>
   </footer>
 </main>
 <script type="module" src="js/app.js"></script>
