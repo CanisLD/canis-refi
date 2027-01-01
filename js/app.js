@@ -10,6 +10,7 @@ const errorEl = document.getElementById('error');
 const summaryEl = document.getElementById('summary');
 const tableBody = document.querySelector('#results tbody');
 const canvas = document.getElementById('chart');
+const diffCanvas = document.getElementById('diffChart');
 
 const money = new Intl.NumberFormat('en-US', {
   style: 'currency',
@@ -155,6 +156,20 @@ function drawChart(state) {
     ctx.fillText(label, pad.left + s * 190 + 24, 16);
   });
 
+  // Shade the gap between the two cumulative lines.
+  ctx.save();
+  ctx.globalAlpha = 0.1;
+  ctx.fillStyle = fg;
+  ctx.beginPath();
+  ctx.moveTo(x(0), y(0));
+  refiMonthly.forEach((point, i) => ctx.lineTo(x(i + 1), y(point.amount)));
+  for (let period = maxPeriod; period >= 0; period--) {
+    ctx.lineTo(x(period), y(cumulativeAt(keepMonthly, period)));
+  }
+  ctx.closePath();
+  ctx.fill();
+  ctx.restore();
+
   // Cumulative payment lines (per period, unsampled).
   const series = [
     { monthly: keepMonthly, color: keepColor },
@@ -276,20 +291,188 @@ function drawChart(state) {
   }
 }
 
-canvas.addEventListener('mousemove', (event) => {
+function onChartHover(event) {
   if (!chartState) return;
-  const rect = canvas.getBoundingClientRect();
-  const scaleX = canvas.width / rect.width;
+  const target = event.currentTarget;
+  const rect = target.getBoundingClientRect();
+  const scaleX = target.width / rect.width;
   const px = (event.clientX - rect.left) * scaleX;
   const padLeft = 92;
-  const plotW = canvas.width - padLeft - 24;
+  const plotW = target.width - padLeft - 24;
   const maxPeriod = Math.max(chartState.keepMonthly.length, chartState.refiMonthly.length);
   const period = Math.round(((px - padLeft) / plotW) * maxPeriod);
-  drawChart({ ...chartState, hoverPeriod: Math.max(0, Math.min(maxPeriod, period)) });
-});
-canvas.addEventListener('mouseleave', () => {
-  if (chartState) drawChart({ ...chartState, hoverPeriod: null });
-});
+  drawCharts({ ...chartState, hoverPeriod: Math.max(0, Math.min(maxPeriod, period)) });
+}
+function onChartLeave() {
+  if (chartState) drawCharts({ ...chartState, hoverPeriod: null });
+}
+canvas.addEventListener('mousemove', onChartHover);
+canvas.addEventListener('mouseleave', onChartLeave);
+diffCanvas.addEventListener('mousemove', onChartHover);
+diffCanvas.addEventListener('mouseleave', onChartLeave);
+
+
+/**
+ * Difference panel: refinance cumulative minus keep cumulative, by month.
+ * Below zero, refinancing is ahead; above zero, keeping is ahead.
+ * Shares the main chart's x scale and hover position.
+ */
+function drawDiffChart(state) {
+  const { keepMonthly, refiMonthly, monthsPerPeriod, hoverPeriod } = state;
+  const ctx = diffCanvas.getContext('2d');
+  const { width, height } = diffCanvas;
+  ctx.clearRect(0, 0, width, height);
+
+  const styles = getComputedStyle(document.documentElement);
+  const keepColor = styles.getPropertyValue('--keep').trim();
+  const refiColor = styles.getPropertyValue('--refi').trim();
+  const muted = styles.getPropertyValue('--muted').trim();
+  const border = styles.getPropertyValue('--border').trim();
+  const fg = styles.getPropertyValue('--fg').trim();
+  const bg = styles.getPropertyValue('--bg').trim();
+
+  const pad = { left: 92, right: 24, top: 26, bottom: 40 };
+  const plotW = width - pad.left - pad.right;
+  const plotH = height - pad.top - pad.bottom;
+  const maxPeriod = Math.max(keepMonthly.length, refiMonthly.length);
+  if (maxPeriod === 0) return;
+
+  const cumulativeAt = (monthly, period) =>
+    period <= 0 ? 0 : monthly[Math.min(period, monthly.length) - 1].amount;
+  const diffAt = (period) => cumulativeAt(refiMonthly, period) - cumulativeAt(keepMonthly, period);
+
+  let minDiff = 0;
+  let maxDiff = 0;
+  let minPeriod = 0;
+  for (let period = 0; period <= maxPeriod; period++) {
+    const d = diffAt(period);
+    if (d < minDiff) { minDiff = d; minPeriod = period; }
+    if (d > maxDiff) maxDiff = d;
+  }
+  const span = Math.max(maxDiff - minDiff, 1) * 1.15;
+  const yTop = maxDiff + span * 0.08;
+  const yBottom = yTop - span;
+
+  const x = (period) => pad.left + (period / maxPeriod) * plotW;
+  const y = (value) => pad.top + ((yTop - value) / span) * plotH;
+  const months = (period) => Math.round(period * monthsPerPeriod);
+
+  ctx.font = '12px system-ui, sans-serif';
+  ctx.fillStyle = fg;
+  ctx.textAlign = 'left';
+  ctx.fillText('Difference: refinance \u2212 keep (cumulative)', pad.left, 16);
+
+  // Fill below zero (refinance ahead) and above zero (keep ahead).
+  const fillSide = (color, clipTop, clipBottom) => {
+    ctx.save();
+    ctx.beginPath();
+    ctx.rect(pad.left, clipTop, plotW, clipBottom - clipTop);
+    ctx.clip();
+    ctx.globalAlpha = 0.16;
+    ctx.fillStyle = color;
+    ctx.beginPath();
+    ctx.moveTo(x(0), y(0));
+    for (let period = 1; period <= maxPeriod; period++) ctx.lineTo(x(period), y(diffAt(period)));
+    ctx.lineTo(x(maxPeriod), y(0));
+    ctx.closePath();
+    ctx.fill();
+    ctx.restore();
+  };
+  fillSide(refiColor, y(0), pad.top + plotH);
+  fillSide(keepColor, pad.top, y(0));
+
+  // Zero line and dollar ticks.
+  ctx.strokeStyle = fg;
+  ctx.lineWidth = 1.5;
+  ctx.beginPath();
+  ctx.moveTo(pad.left, y(0));
+  ctx.lineTo(width - pad.right, y(0));
+  ctx.stroke();
+  ctx.lineWidth = 1;
+  ctx.fillStyle = muted;
+  ctx.textAlign = 'right';
+  for (const value of [maxDiff, 0, minDiff]) {
+    ctx.fillText(money.format(value), pad.left - 8, y(value) + 4);
+  }
+  ctx.textAlign = 'left';
+  ctx.fillStyle = keepColor;
+  ctx.fillText('keep ahead', pad.left + 8, Math.max(y(0) - 8, pad.top + 12));
+  ctx.fillStyle = refiColor;
+  ctx.fillText('refinance ahead', pad.left + 8, Math.min(y(0) + 18, pad.top + plotH - 6));
+
+  // Difference line.
+  ctx.strokeStyle = fg;
+  ctx.lineWidth = 2;
+  ctx.beginPath();
+  ctx.moveTo(x(0), y(0));
+  for (let period = 1; period <= maxPeriod; period++) ctx.lineTo(x(period), y(diffAt(period)));
+  ctx.stroke();
+
+  // Month axis, aligned with the main chart.
+  const maxMonths = months(maxPeriod);
+  const stepMonths = [12, 24, 60, 120, 240].find((s) => maxMonths / s <= 8) ?? 240;
+  ctx.fillStyle = muted;
+  ctx.textAlign = 'center';
+  for (let m = 0; m <= maxMonths; m += stepMonths) {
+    ctx.fillText(String(m), x(m / monthsPerPeriod), height - pad.bottom + 18);
+  }
+  ctx.fillText('months paid', pad.left + plotW / 2, height - 6);
+
+  const dot = (period, value, color) => {
+    ctx.fillStyle = color;
+    ctx.beginPath();
+    ctx.arc(x(period), y(value), 4.5, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.strokeStyle = bg;
+    ctx.lineWidth = 1.5;
+    ctx.stroke();
+  };
+
+  // Maximum savings point and final difference.
+  if (minDiff < 0) {
+    dot(minPeriod, minDiff, refiColor);
+    ctx.fillStyle = refiColor;
+    ctx.textAlign = 'center';
+    ctx.fillText(
+      `max savings ${money.format(-minDiff)} at month ${months(minPeriod)}`,
+      Math.min(Math.max(x(minPeriod), pad.left + 110), width - pad.right - 110),
+      Math.min(y(minDiff) + 20, pad.top + plotH - 6)
+    );
+  }
+  const finalDiff = diffAt(maxPeriod);
+  dot(maxPeriod, finalDiff, finalDiff < 0 ? refiColor : keepColor);
+  ctx.fillStyle = fg;
+  ctx.textAlign = 'right';
+  ctx.fillText(
+    `final ${money.format(finalDiff)}`,
+    x(maxPeriod) - 10,
+    finalDiff >= 0 ? Math.max(y(finalDiff) - 10, pad.top + 12) : Math.min(y(finalDiff) + 20, pad.top + plotH - 6)
+  );
+
+  // Hover crosshair, synced with the main chart.
+  if (hoverPeriod !== null && hoverPeriod >= 0 && hoverPeriod <= maxPeriod) {
+    ctx.strokeStyle = muted;
+    ctx.lineWidth = 1;
+    ctx.beginPath();
+    ctx.moveTo(x(hoverPeriod), pad.top);
+    ctx.lineTo(x(hoverPeriod), pad.top + plotH);
+    ctx.stroke();
+    dot(hoverPeriod, diffAt(hoverPeriod), fg);
+    ctx.fillStyle = fg;
+    ctx.textAlign = hoverPeriod > maxPeriod / 2 ? 'right' : 'left';
+    const labelX = hoverPeriod > maxPeriod / 2 ? x(hoverPeriod) - 10 : x(hoverPeriod) + 10;
+    ctx.fillText(
+      `Month ${months(hoverPeriod)}: ${moneyExact.format(diffAt(hoverPeriod))}`,
+      labelX,
+      pad.top + 14
+    );
+  }
+}
+
+function drawCharts(state) {
+  drawChart(state);
+  drawDiffChart(state);
+}
 
 function render() {
   const currentLoan = readLoan('current');
@@ -307,6 +490,7 @@ function render() {
     tableBody.innerHTML = '';
     chartState = null;
     canvas.getContext('2d').clearRect(0, 0, canvas.width, canvas.height);
+    diffCanvas.getContext('2d').clearRect(0, 0, diffCanvas.width, diffCanvas.height);
     return;
   }
   errorEl.hidden = true;
@@ -350,7 +534,7 @@ function render() {
         : 'refinancing pulls ahead from here'}</div>
     </div>`;
 
-  drawChart({
+  drawCharts({
     keepMonthly,
     refiMonthly,
     refiStart: refinanceLoan.start,
