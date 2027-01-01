@@ -1,0 +1,74 @@
+:root {
+  color-scheme: light dark;
+  --fg: #1a1a1a;
+  --bg: #ffffff;
+  --muted: #666;
+  --border: #ccc;
+  --keep: #2563eb;
+  --refi: #dc2626;
+}
+@media (prefers-color-scheme: dark) {
+  :root {
+    --fg: #e8e8e8;
+    --bg: #16181d;
+    --muted: #9aa0a6;
+    --border: #3a3f47;
+    --keep: #60a5fa;
+    --refi: #f87171;
+  }
+}
+* { box-sizing: border-box; }
+body {
+  margin: 0;
+  font-family: system-ui, -apple-system, "Segoe UI", sans-serif;
+  color: var(--fg);
+  background: var(--bg);
+  line-height: 1.45;
+}
+main { max-width: 960px; margin: 0 auto; padding: 1.5rem 1rem 3rem; }
+header p { color: var(--muted); max-width: 65ch; }
+form {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(260px, 1fr));
+  gap: 1rem;
+  margin: 1.5rem 0;
+}
+fieldset { border: 1px solid var(--border); border-radius: 8px; padding: 1rem; }
+legend { font-weight: 600; padding: 0 0.4rem; }
+label {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 0.75rem;
+  margin: 0.45rem 0;
+  font-size: 0.92rem;
+}
+input {
+  width: 9.5rem;
+  padding: 0.35rem 0.5rem;
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  background: var(--bg);
+  color: var(--fg);
+  font: inherit;
+  text-align: right;
+}
+input[type="text"] { text-align: left; }
+#error { color: var(--refi); font-weight: 600; }
+#summary {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(200px, 1fr));
+  gap: 1rem;
+  margin: 1rem 0 1.5rem;
+}
+.card { border: 1px solid var(--border); border-radius: 8px; padding: 0.9rem 1rem; }
+.card h2 { font-size: 0.85rem; margin: 0 0 0.35rem; color: var(--muted); font-weight: 600; }
+.card .value { font-size: 1.35rem; font-weight: 700; }
+.card .note { font-size: 0.85rem; color: var(--muted); }
+canvas { width: 100%; height: auto; display: block; margin-bottom: 1.5rem; }
+table { width: 100%; border-collapse: collapse; font-variant-numeric: tabular-nums; }
+th, td { padding: 0.45rem 0.6rem; border-bottom: 1px solid var(--border); text-align: right; }
+th:first-child, td:first-child { text-align: left; }
+th { font-size: 0.85rem; color: var(--muted); }
+td.negative { color: #16a34a; }
+footer { color: var(--muted); font-size: 0.88rem; margin-top: 2rem; max-width: 75ch; }
