@@ -60,7 +60,23 @@ function breakEvenPeriod(currentLoan, refinanceLoan) {
   return null;
 }
 
-function drawChart(keep, refi, takeNth) {
+/**
+ * Sample a per-period accumulation series every takeNth period, always
+ * including the final period so the chart and table reach the true end
+ * (e.g. period 430 when takeNth is 12). Returns [{ period, amount }].
+ */
+function sampledPoints(monthly, takeNth) {
+  const points = [];
+  monthly.forEach((point, i) => {
+    if ((i + 1) % takeNth === 0) points.push({ period: i + 1, amount: point.amount });
+  });
+  if (monthly.length > 0 && monthly.length % takeNth !== 0) {
+    points.push({ period: monthly.length, amount: monthly[monthly.length - 1].amount });
+  }
+  return points;
+}
+
+function drawChart(keep, refi) {
   const ctx = canvas.getContext('2d');
   const { width, height } = canvas;
   ctx.clearRect(0, 0, width, height);
@@ -74,7 +90,10 @@ function drawChart(keep, refi, takeNth) {
   const pad = { left: 90, right: 16, top: 28, bottom: 36 };
   const plotW = width - pad.left - pad.right;
   const plotH = height - pad.top - pad.bottom;
-  const maxPeriod = Math.max(keep.length, refi.length) * takeNth;
+  const maxPeriod = Math.max(
+    keep.length ? keep[keep.length - 1].period : 0,
+    refi.length ? refi[refi.length - 1].period : 0
+  );
   const maxValue = Math.max(
     keep.length ? keep[keep.length - 1].amount : 0,
     refi.length ? refi[refi.length - 1].amount : 0
@@ -113,7 +132,7 @@ function drawChart(keep, refi, takeNth) {
     ctx.lineWidth = 2;
     ctx.beginPath();
     ctx.moveTo(x(0), y(0));
-    data.forEach((point, i) => ctx.lineTo(x((i + 1) * takeNth), y(point.amount)));
+    data.forEach((point) => ctx.lineTo(x(point.period), y(point.amount)));
     ctx.stroke();
 
     ctx.fillStyle = color;
@@ -142,10 +161,14 @@ function render() {
   }
   errorEl.hidden = true;
 
-  const keep = result.currentLoanProjection;
-  const refi = result.refinanceLoanProjection;
-  const keepTotal = keep.length ? keep[keep.length - 1].amount : 0;
-  const refiTotal = refi.length ? refi[refi.length - 1].amount : 0;
+  // Per-period series; display sampling adds the final period when the
+  // horizon is not a multiple of takeNth (e.g. 430 periods at takeNth 12).
+  const keepMonthly = accumulationOnIndividualLoan(currentLoan, 1);
+  const refiMonthly = combinedAccumulation([currentLoan, refinanceLoan], 1);
+  const keep = sampledPoints(keepMonthly, takeNth);
+  const refi = sampledPoints(refiMonthly, takeNth);
+  const keepTotal = keepMonthly.length ? keepMonthly[keepMonthly.length - 1].amount : 0;
+  const refiTotal = refiMonthly.length ? refiMonthly[refiMonthly.length - 1].amount : 0;
   const breakEven = breakEvenPeriod(currentLoan, refinanceLoan);
 
   summaryEl.innerHTML = `
@@ -177,14 +200,16 @@ function render() {
         : 'refinancing pulls ahead from here'}</div>
     </div>`;
 
-  drawChart(keep, refi, takeNth);
+  drawChart(keep, refi);
 
+  const periods = [...new Set([...keep, ...refi].map((point) => point.period))].sort(
+    (a, b) => a - b
+  );
   const rows = [];
-  const rowCount = Math.max(keep.length, refi.length);
-  for (let i = 0; i < rowCount; i++) {
-    const period = (i + 1) * takeNth;
-    const keepAt = i < keep.length ? keep[i].amount : keepTotal;
-    const refiAt = i < refi.length ? refi[i].amount : null;
+  for (const period of periods) {
+    const keepAt =
+      period <= keepMonthly.length ? keepMonthly[period - 1].amount : keepTotal;
+    const refiAt = period <= refiMonthly.length ? refiMonthly[period - 1].amount : null;
     const diff = refiAt === null ? null : refiAt - keepAt;
     rows.push(`<tr>
       <td>${period}</td>
