@@ -215,6 +215,8 @@ function drawChart(state) {
     lines.forEach((line, i) => ctx.fillText(line, px, py + i * 15));
   };
 
+  const notes = [];
+
   // Refinance point: how much has already been paid by then. Both lines
   // share the same path up to here; the refinance line includes the
   // amount paid on the current loan before switching.
@@ -229,38 +231,35 @@ function drawChart(state) {
     ctx.stroke();
     ctx.setLineDash([]);
     dot(refiStart, paidByRefi, refiColor);
-    const labelX = Math.min(x(refiStart) + 10, width - pad.right - 190);
-    label(
-      [
-        `Refinance at month ${months(refiStart)}`,
-        `${money.format(paidByRefi)} already paid`,
-      ],
-      labelX,
-      Math.max(y(paidByRefi) - 26, pad.top + 12)
-    );
+    notes.push({
+      color: refiColor,
+      text: `Refinance at month ${months(refiStart)} \u2014 ${money.format(paidByRefi)} already paid`,
+    });
   }
 
   // Payoff markers: months paid out and final cumulative total.
   if (keepMonthly.length) {
     dot(keepMonthly.length, keepTotal, keepColor);
-    label(
-      [`Keep: paid off month ${months(keepMonthly.length)}`, money.format(keepTotal)],
-      x(keepMonthly.length) - 10,
-      Math.max(y(keepTotal) - 30, pad.top + 12),
-      'right',
-      keepColor
-    );
+    notes.push({
+      color: keepColor,
+      text: `Keep: paid off month ${months(keepMonthly.length)} \u00b7 ${money.format(keepTotal)}`,
+    });
   }
   if (refiMonthly.length) {
     dot(refiMonthly.length, refiTotal, refiColor);
-    label(
-      [`Refinance: paid off month ${months(refiMonthly.length)}`, money.format(refiTotal)],
-      x(refiMonthly.length) - 10,
-      Math.min(y(refiTotal) + 22, pad.top + plotH - 18),
-      'right',
-      refiColor
-    );
+    notes.push({
+      color: refiColor,
+      text: `Refinance: paid off month ${months(refiMonthly.length)} \u00b7 ${money.format(refiTotal)}`,
+    });
   }
+
+  // Annotation notes in the lower right, clear of the lines.
+  ctx.textAlign = 'right';
+  notes.forEach(({ color, text }, i) => {
+    const noteY = pad.top + plotH - 12 - (notes.length - 1 - i) * 18;
+    ctx.fillStyle = color;
+    ctx.fillText(text, width - pad.right - 12, noteY);
+  });
 
   // Hover crosshair with values at that month.
   if (hoverPeriod !== null && hoverPeriod >= 0 && hoverPeriod <= maxPeriod) {
