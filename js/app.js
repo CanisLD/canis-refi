@@ -46,22 +46,6 @@ function monthlyPayment(loan) {
 }
 
 /**
- * First period where cumulative refinance cost drops below cumulative
- * keep-current cost, computed per period. The keep series is extended
- * flat after the current loan ends. Returns null if it never breaks even.
- */
-function breakEvenPeriod(currentLoan, refinanceLoan) {
-  const keep = accumulationOnIndividualLoan(currentLoan, 1);
-  const refi = combinedAccumulation([currentLoan, refinanceLoan], 1);
-  const keepTotal = keep.length ? keep[keep.length - 1].amount : 0;
-  for (let i = 0; i < refi.length; i++) {
-    const keepAt = i < keep.length ? keep[i].amount : keepTotal;
-    if (refi[i].amount < keepAt) return i + 1;
-  }
-  return null;
-}
-
-/**
  * Sample a per-period accumulation series every takeNth period, always
  * including the final period so the chart and table reach the true end
  * (e.g. period 430 when takeNth is 12). Returns [{ period, amount }].
@@ -82,7 +66,7 @@ let chartState = null;
 
 function drawChart(state) {
   chartState = state;
-  const { keepMonthly, refiMonthly, refiStart, breakEven, monthsPerPeriod, hoverPeriod } = state;
+  const { keepMonthly, refiMonthly, refiStart, monthsPerPeriod, hoverPeriod } = state;
   const ctx = canvas.getContext('2d');
   const { width, height } = canvas;
   ctx.clearRect(0, 0, width, height);
@@ -221,16 +205,6 @@ function drawChart(state) {
       ],
       labelX,
       Math.max(y(paidByRefi) - 26, pad.top + 12)
-    );
-  }
-
-  // Break-even marker.
-  if (breakEven !== null && breakEven <= maxPeriod) {
-    dot(breakEven, cumulativeAt(refiMonthly, breakEven), refiColor);
-    label(
-      [`Break-even month ${months(breakEven)}`],
-      Math.min(x(breakEven) + 10, width - pad.right - 150),
-      Math.min(y(cumulativeAt(refiMonthly, breakEven)) + 26, pad.top + plotH - 8)
     );
   }
 
@@ -503,7 +477,6 @@ function render() {
   const refi = sampledPoints(refiMonthly, takeNth);
   const keepTotal = keepMonthly.length ? keepMonthly[keepMonthly.length - 1].amount : 0;
   const refiTotal = refiMonthly.length ? refiMonthly[refiMonthly.length - 1].amount : 0;
-  const breakEven = breakEvenPeriod(currentLoan, refinanceLoan);
 
   summaryEl.innerHTML = `
     <div class="card">
@@ -526,19 +499,12 @@ function render() {
       <div class="value">${money.format(refiTotal)}</div>
       <div class="note">both segments combined</div>
     </div>
-    <div class="card">
-      <h2>Break-even</h2>
-      <div class="value">${breakEven === null ? 'Never' : 'Period ' + breakEven}</div>
-      <div class="note">${breakEven === null
-        ? 'refinancing stays more expensive throughout'
-        : 'refinancing pulls ahead from here'}</div>
-    </div>`;
+</div>`;
 
   drawCharts({
     keepMonthly,
     refiMonthly,
     refiStart: refinanceLoan.start,
-    breakEven,
     monthsPerPeriod: 12 / currentLoan.loanDetails.paymentFrequency,
     hoverPeriod: null,
   });
