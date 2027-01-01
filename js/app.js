@@ -402,17 +402,7 @@ function drawDiffChart(state) {
     ctx.stroke();
   };
 
-  // Maximum savings point and final difference.
-  if (minDiff < 0) {
-    dot(minPeriod, minDiff, refiColor);
-    ctx.fillStyle = refiColor;
-    ctx.textAlign = 'center';
-    ctx.fillText(
-      `max savings ${money.format(-minDiff)} at month ${months(minPeriod)}`,
-      Math.min(Math.max(x(minPeriod), pad.left + 110), width - pad.right - 110),
-      Math.min(y(minDiff) + 20, pad.top + plotH - 6)
-    );
-  }
+  // Final difference.
   const finalDiff = diffAt(maxPeriod);
   dot(maxPeriod, finalDiff, finalDiff < 0 ? refiColor : keepColor);
   ctx.fillStyle = fg;
