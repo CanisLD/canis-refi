@@ -230,9 +230,9 @@ function drawChart(state) {
     ctx.lineTo(x(refiStart), pad.top + plotH);
     ctx.stroke();
     ctx.setLineDash([]);
-    dot(refiStart, paidByRefi, refiColor);
+    dot(refiStart, paidByRefi, '#ffffff');
     notes.push({
-      color: refiColor,
+      color: '#ffffff',
       text: `Refinance at month ${months(refiStart)} \u2014 ${money.format(paidByRefi)} already paid`,
     });
   }
@@ -257,8 +257,15 @@ function drawChart(state) {
   ctx.textAlign = 'right';
   notes.forEach(({ color, text }, i) => {
     const noteY = pad.top + plotH - 12 - (notes.length - 1 - i) * 18;
+    ctx.save();
+    if (color === '#ffffff') {
+      ctx.shadowColor = 'rgba(0, 0, 0, 0.55)';
+      ctx.shadowBlur = 3;
+      ctx.shadowOffsetY = 1;
+    }
     ctx.fillStyle = color;
     ctx.fillText(text, width - pad.right - 12, noteY);
+    ctx.restore();
   });
 
   // Hover crosshair with values at that month.
