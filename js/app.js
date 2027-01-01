@@ -76,7 +76,12 @@ function sampledPoints(monthly, takeNth) {
   return points;
 }
 
-function drawChart(keep, refi) {
+// Chart state kept for hover redraws.
+let chartState = null;
+
+function drawChart(state) {
+  chartState = state;
+  const { keepMonthly, refiMonthly, refiStart, breakEven, monthsPerPeriod, hoverPeriod } = state;
   const ctx = canvas.getContext('2d');
   const { width, height } = canvas;
   ctx.clearRect(0, 0, width, height);
@@ -86,61 +91,205 @@ function drawChart(keep, refi) {
   const refiColor = styles.getPropertyValue('--refi').trim();
   const muted = styles.getPropertyValue('--muted').trim();
   const border = styles.getPropertyValue('--border').trim();
+  const fg = styles.getPropertyValue('--fg').trim();
+  const bg = styles.getPropertyValue('--bg').trim();
 
-  const pad = { left: 90, right: 16, top: 28, bottom: 36 };
+  const pad = { left: 92, right: 24, top: 34, bottom: 44 };
   const plotW = width - pad.left - pad.right;
   const plotH = height - pad.top - pad.bottom;
-  const maxPeriod = Math.max(
-    keep.length ? keep[keep.length - 1].period : 0,
-    refi.length ? refi[refi.length - 1].period : 0
-  );
-  const maxValue = Math.max(
-    keep.length ? keep[keep.length - 1].amount : 0,
-    refi.length ? refi[refi.length - 1].amount : 0
-  );
+  const maxPeriod = Math.max(keepMonthly.length, refiMonthly.length);
+  const keepTotal = keepMonthly.length ? keepMonthly[keepMonthly.length - 1].amount : 0;
+  const refiTotal = refiMonthly.length ? refiMonthly[refiMonthly.length - 1].amount : 0;
+  const maxValue = Math.max(keepTotal, refiTotal) * 1.04;
   if (maxPeriod === 0 || maxValue === 0) return;
 
   const x = (period) => pad.left + (period / maxPeriod) * plotW;
   const y = (value) => pad.top + plotH - (value / maxValue) * plotH;
+  const months = (period) => Math.round(period * monthsPerPeriod);
+  const cumulativeAt = (monthly, period) =>
+    period <= 0 ? 0 : monthly[Math.min(period, monthly.length) - 1].amount;
 
   ctx.font = '12px system-ui, sans-serif';
-  ctx.strokeStyle = border;
-  ctx.fillStyle = muted;
+
+  // Horizontal gridlines and dollar axis.
   ctx.lineWidth = 1;
   for (let i = 0; i <= 4; i++) {
     const value = (maxValue / 4) * i;
+    ctx.strokeStyle = border;
     ctx.beginPath();
     ctx.moveTo(pad.left, y(value));
     ctx.lineTo(width - pad.right, y(value));
     ctx.stroke();
+    ctx.fillStyle = muted;
     ctx.textAlign = 'right';
     ctx.fillText(money.format(value), pad.left - 8, y(value) + 4);
   }
+  ctx.save();
+  ctx.translate(16, pad.top + plotH / 2);
+  ctx.rotate(-Math.PI / 2);
   ctx.textAlign = 'center';
-  for (let i = 0; i <= 4; i++) {
-    const period = Math.round((maxPeriod / 4) * i);
-    ctx.fillText(String(period), x(period), height - pad.bottom + 18);
-  }
-  ctx.fillText('period', pad.left + plotW / 2, height - 4);
+  ctx.fillStyle = muted;
+  ctx.fillText('cumulative paid', 0, 0);
+  ctx.restore();
 
-  const series = [
-    { data: keep, color: keepColor, label: 'Keep current loan' },
-    { data: refi, color: refiColor, label: 'Refinance' },
+  // Month axis: ticks at a round month step.
+  const maxMonths = months(maxPeriod);
+  const stepMonths = [12, 24, 60, 120, 240].find((s) => maxMonths / s <= 8) ?? 240;
+  ctx.fillStyle = muted;
+  ctx.textAlign = 'center';
+  for (let m = 0; m <= maxMonths; m += stepMonths) {
+    const period = m / monthsPerPeriod;
+    ctx.fillText(String(m), x(period), height - pad.bottom + 18);
+  }
+  ctx.fillText('months paid', pad.left + plotW / 2, height - 6);
+
+  // Legend.
+  const legend = [
+    { color: keepColor, label: 'Keep current loan' },
+    { color: refiColor, label: 'Refinance' },
   ];
-  series.forEach(({ data, color }, s) => {
+  legend.forEach(({ color, label }, s) => {
+    ctx.fillStyle = color;
+    ctx.fillRect(pad.left + s * 190, 10, 18, 3);
+    ctx.textAlign = 'left';
+    ctx.fillText(label, pad.left + s * 190 + 24, 16);
+  });
+
+  // Cumulative payment lines (per period, unsampled).
+  const series = [
+    { monthly: keepMonthly, color: keepColor },
+    { monthly: refiMonthly, color: refiColor },
+  ];
+  for (const { monthly, color } of series) {
     ctx.strokeStyle = color;
-    ctx.lineWidth = 2;
+    ctx.lineWidth = 2.5;
     ctx.beginPath();
     ctx.moveTo(x(0), y(0));
-    data.forEach((point) => ctx.lineTo(x(point.period), y(point.amount)));
+    monthly.forEach((point, i) => ctx.lineTo(x(i + 1), y(point.amount)));
     ctx.stroke();
+  }
 
+  const dot = (period, value, color) => {
     ctx.fillStyle = color;
-    ctx.fillRect(pad.left + s * 190, 6, 18, 3);
-    ctx.textAlign = 'left';
-    ctx.fillText(series[s].label, pad.left + s * 190 + 24, 12);
-  });
+    ctx.beginPath();
+    ctx.arc(x(period), y(value), 4.5, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.strokeStyle = bg;
+    ctx.lineWidth = 1.5;
+    ctx.stroke();
+  };
+  const label = (lines, px, py, align = 'left', color = fg) => {
+    ctx.fillStyle = color;
+    ctx.textAlign = align;
+    lines.forEach((line, i) => ctx.fillText(line, px, py + i * 15));
+  };
+
+  // Refinance point: how much has already been paid by then. Both lines
+  // share the same path up to here; the refinance line includes the
+  // amount paid on the current loan before switching.
+  if (refiStart > 0 && refiStart <= maxPeriod) {
+    const paidByRefi = cumulativeAt(refiMonthly, refiStart);
+    ctx.strokeStyle = muted;
+    ctx.lineWidth = 1;
+    ctx.setLineDash([5, 4]);
+    ctx.beginPath();
+    ctx.moveTo(x(refiStart), pad.top);
+    ctx.lineTo(x(refiStart), pad.top + plotH);
+    ctx.stroke();
+    ctx.setLineDash([]);
+    dot(refiStart, paidByRefi, refiColor);
+    const labelX = Math.min(x(refiStart) + 10, width - pad.right - 190);
+    label(
+      [
+        `Refinance at month ${months(refiStart)}`,
+        `${money.format(paidByRefi)} already paid`,
+      ],
+      labelX,
+      Math.max(y(paidByRefi) - 26, pad.top + 12)
+    );
+  }
+
+  // Break-even marker.
+  if (breakEven !== null && breakEven <= maxPeriod) {
+    dot(breakEven, cumulativeAt(refiMonthly, breakEven), refiColor);
+    label(
+      [`Break-even month ${months(breakEven)}`],
+      Math.min(x(breakEven) + 10, width - pad.right - 150),
+      Math.min(y(cumulativeAt(refiMonthly, breakEven)) + 26, pad.top + plotH - 8)
+    );
+  }
+
+  // Payoff markers: months paid out and final cumulative total.
+  if (keepMonthly.length) {
+    dot(keepMonthly.length, keepTotal, keepColor);
+    label(
+      [`Keep: paid off month ${months(keepMonthly.length)}`, money.format(keepTotal)],
+      x(keepMonthly.length) - 10,
+      Math.max(y(keepTotal) - 30, pad.top + 12),
+      'right',
+      keepColor
+    );
+  }
+  if (refiMonthly.length) {
+    dot(refiMonthly.length, refiTotal, refiColor);
+    label(
+      [`Refinance: paid off month ${months(refiMonthly.length)}`, money.format(refiTotal)],
+      x(refiMonthly.length) - 10,
+      Math.min(y(refiTotal) + 22, pad.top + plotH - 18),
+      'right',
+      refiColor
+    );
+  }
+
+  // Hover crosshair with values at that month.
+  if (hoverPeriod !== null && hoverPeriod >= 0 && hoverPeriod <= maxPeriod) {
+    const keepAt = cumulativeAt(keepMonthly, hoverPeriod);
+    const refiAt = cumulativeAt(refiMonthly, hoverPeriod);
+    ctx.strokeStyle = muted;
+    ctx.lineWidth = 1;
+    ctx.beginPath();
+    ctx.moveTo(x(hoverPeriod), pad.top);
+    ctx.lineTo(x(hoverPeriod), pad.top + plotH);
+    ctx.stroke();
+    if (hoverPeriod <= keepMonthly.length) dot(hoverPeriod, keepAt, keepColor);
+    if (hoverPeriod <= refiMonthly.length) dot(hoverPeriod, refiAt, refiColor);
+
+    const lines = [
+      `Month ${months(hoverPeriod)}`,
+      `Keep: ${moneyExact.format(keepAt)}`,
+      `Refinance: ${moneyExact.format(refiAt)}`,
+      `Difference: ${moneyExact.format(refiAt - keepAt)}`,
+    ];
+    ctx.font = '12px system-ui, sans-serif';
+    const boxW = Math.max(...lines.map((line) => ctx.measureText(line).width)) + 20;
+    const boxH = lines.length * 16 + 14;
+    let boxX = x(hoverPeriod) + 14;
+    if (boxX + boxW > width - pad.right) boxX = x(hoverPeriod) - boxW - 14;
+    const boxY = pad.top + 8;
+    ctx.fillStyle = bg;
+    ctx.strokeStyle = border;
+    ctx.beginPath();
+    ctx.roundRect(boxX, boxY, boxW, boxH, 6);
+    ctx.fill();
+    ctx.stroke();
+    label(lines, boxX + 10, boxY + 20);
+  }
 }
+
+canvas.addEventListener('mousemove', (event) => {
+  if (!chartState) return;
+  const rect = canvas.getBoundingClientRect();
+  const scaleX = canvas.width / rect.width;
+  const px = (event.clientX - rect.left) * scaleX;
+  const padLeft = 92;
+  const plotW = canvas.width - padLeft - 24;
+  const maxPeriod = Math.max(chartState.keepMonthly.length, chartState.refiMonthly.length);
+  const period = Math.round(((px - padLeft) / plotW) * maxPeriod);
+  drawChart({ ...chartState, hoverPeriod: Math.max(0, Math.min(maxPeriod, period)) });
+});
+canvas.addEventListener('mouseleave', () => {
+  if (chartState) drawChart({ ...chartState, hoverPeriod: null });
+});
 
 function render() {
   const currentLoan = readLoan('current');
@@ -156,6 +305,7 @@ function render() {
       'and "show every Nth period" must be at least 1.';
     summaryEl.innerHTML = '';
     tableBody.innerHTML = '';
+    chartState = null;
     canvas.getContext('2d').clearRect(0, 0, canvas.width, canvas.height);
     return;
   }
@@ -200,7 +350,14 @@ function render() {
         : 'refinancing pulls ahead from here'}</div>
     </div>`;
 
-  drawChart(keep, refi);
+  drawChart({
+    keepMonthly,
+    refiMonthly,
+    refiStart: refinanceLoan.start,
+    breakEven,
+    monthsPerPeriod: 12 / currentLoan.loanDetails.paymentFrequency,
+    hoverPeriod: null,
+  });
 
   const periods = [...new Set([...keep, ...refi].map((point) => point.period))].sort(
     (a, b) => a - b
