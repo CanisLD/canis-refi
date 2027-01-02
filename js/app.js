@@ -30,23 +30,67 @@ const moneyExact = new Intl.NumberFormat('en-US', {
 function readLoan(prefix) {
   const get = (name) => form.elements[prefix + name].value;
   const num = (name) => Number(get(name));
+  const paymentValue = get('Payment').trim();
+  const loanDetails = {
+    amount: num('Amount'),
+    interestRate: num('Rate') / 100,
+    paymentFrequency: num('Frequency'),
+    numberOfTerms: num('Terms'),
+  };
+  const paymentPerPeriod = paymentValue === '' ? undefined : Number(paymentValue);
+  // Start/end periods are derived, not entered: the current loan runs
+  // from 0 to the refinance point, and the refinance loan runs from
+  // there until its schedule pays off.
+  const refinanceAfter = Number(form.elements.refinanceAfter.value);
+  let start;
+  let end;
+  if (prefix === 'current') {
+    start = 0;
+    end = refinanceAfter;
+  } else {
+    start = refinanceAfter;
+    const { amount, interestRate, paymentFrequency, numberOfTerms } = loanDetails;
+    const valid = amount > 0 && interestRate > 0 && paymentFrequency > 1 && numberOfTerms >= 1
+      && (paymentPerPeriod === undefined || paymentPerPeriod > 0);
+    end = start + (valid ? amortizationSchedule(loanDetails, paymentPerPeriod).length : 0);
+  }
   return {
     label: get('Label'),
-    start: num('Start'),
-    end: num('End'),
+    start,
+    end,
     cost: num('Cost'),
-    loanDetails: {
-      amount: num('Amount'),
-      interestRate: num('Rate') / 100,
-      paymentFrequency: num('Frequency'),
-      numberOfTerms: num('Terms'),
-    },
+    paymentPerPeriod,
+    loanDetails,
   };
 }
 
-function monthlyPayment(loan) {
+function calculatedPayment(loan) {
   const schedule = amortizationSchedule(loan.loanDetails);
   return schedule.length ? schedule[0].amount : 0;
+}
+
+function monthlyPayment(loan) {
+  return loan.paymentPerPeriod ?? calculatedPayment(loan);
+}
+
+/**
+ * Payment fields default to the calculated amortized payment, shown as
+ * the suggested input (placeholder). Until the user edits a payment
+ * field themselves, its value tracks the calculated payment as amount/
+ * rate/term/frequency change. Once edited, their value stands — and an
+ * emptied field stays empty and invalid, so it can be retyped, rather
+ * than refilling with the default.
+ */
+function syncPaymentDefaults() {
+  for (const prefix of ['current', 'refinance']) {
+    const field = form.elements[prefix + 'Payment'];
+    const loan = readLoan(prefix);
+    const { amount, interestRate, paymentFrequency, numberOfTerms } = loan.loanDetails;
+    if (!(amount > 0 && interestRate > 0 && paymentFrequency > 1 && numberOfTerms >= 1)) continue;
+    const suggested = calculatedPayment(loan).toFixed(2);
+    field.placeholder = suggested;
+    if (field.dataset.custom !== 'true') field.value = suggested;
+  }
 }
 
 /**
@@ -487,31 +531,27 @@ function drawCharts(state) {
  * remaining balance. Periods count from the start of that loan.
  */
 function amortizationTable(loan) {
-  const { amount, interestRate, paymentFrequency, numberOfTerms } = loan.loanDetails;
-  const periods = Math.round(numberOfTerms * paymentFrequency);
-  const periodicRate = interestRate / paymentFrequency;
-  const payment = monthlyPayment(loan);
-  let balance = amount;
+  const schedule = amortizationSchedule(loan.loanDetails, loan.paymentPerPeriod);
+  let totalPaid = 0;
   let totalInterest = 0;
-  const rows = [];
-  for (let period = 1; period <= periods; period++) {
-    const interest = balance * periodicRate;
-    const principal = payment - interest;
-    balance = Math.max(balance - principal, 0);
-    totalInterest += interest;
-    rows.push(`<tr>
-      <td>${period}</td>
-      <td>${moneyExact.format(payment)}</td>
-      <td>${moneyExact.format(interest)}</td>
-      <td>${moneyExact.format(principal)}</td>
-      <td>${moneyExact.format(balance)}</td>
-    </tr>`);
-  }
+  let totalPrincipal = 0;
+  const rows = schedule.map((payment, i) => {
+    totalPaid += payment.amount;
+    totalInterest += payment.interest;
+    totalPrincipal += payment.principal;
+    return `<tr>
+      <td>${i + 1}</td>
+      <td>${moneyExact.format(payment.amount)}</td>
+      <td>${moneyExact.format(payment.interest)}</td>
+      <td>${moneyExact.format(payment.principal)}</td>
+      <td>${moneyExact.format(payment.balance)}</td>
+    </tr>`;
+  });
   const foot = `<tr>
     <td>Total</td>
-    <td>${moneyExact.format(payment * periods)}</td>
+    <td>${moneyExact.format(totalPaid)}</td>
     <td>${moneyExact.format(totalInterest)}</td>
-    <td>${moneyExact.format(amount)}</td>
+    <td>${moneyExact.format(totalPrincipal)}</td>
     <td></td>
   </tr>`;
   return { rows: rows.join(''), foot };
@@ -530,6 +570,36 @@ for (const button of document.querySelectorAll('.tabs button')) {
 }
 
 function render() {
+  const emptyPayments = ['current', 'refinance'].filter(
+    (prefix) => form.elements[prefix + 'Payment'].value.trim() === ''
+  );
+  for (const prefix of ['current', 'refinance']) {
+    const field = form.elements[prefix + 'Payment'];
+    const invalid = emptyPayments.includes(prefix);
+    field.setAttribute('aria-invalid', String(invalid));
+    field.setCustomValidity(
+      invalid ? `Enter a payment per period. Suggested: ${field.placeholder}` : ''
+    );
+  }
+  for (const button of document.querySelectorAll('.use-suggested')) {
+    const prefix = button.dataset.payment;
+    const field = form.elements[prefix + 'Payment'];
+    button.hidden = !emptyPayments.includes(prefix);
+    button.textContent = `Use suggested ${moneyExact.format(Number(field.placeholder))}`;
+  }
+  if (emptyPayments.length > 0) {
+    const suggestions = emptyPayments
+      .map((prefix) => {
+        const field = form.elements[prefix + 'Payment'];
+        const label = prefix === 'current' ? 'Current loan' : 'Refinance loan';
+        return `${label} payment is empty — suggested ${moneyExact.format(Number(field.placeholder))}.`;
+      })
+      .join(' ');
+    errorEl.hidden = false;
+    errorEl.textContent = suggestions;
+    return;
+  }
+
   const currentLoan = readLoan('current');
   const refinanceLoan = readLoan('refinance');
   const takeNth = Number(form.elements.takeNth.value);
@@ -538,7 +608,7 @@ function render() {
   if (!result.ok) {
     errorEl.hidden = false;
     errorEl.textContent =
-      'Invalid values. Amounts, rates, and terms must be positive, ' +
+      'Invalid values. Amounts, rates, terms, and payments must be positive, ' +
       'payments per year must be more than 1, start must not exceed end, ' +
       'and "show every Nth period" must be at least 1.';
     summaryEl.innerHTML = '';
@@ -622,5 +692,54 @@ function render() {
   refinancedAmortFoot.innerHTML = refinancedAmort.foot;
 }
 
-form.addEventListener('input', render);
+// Live updates, debounced: recalculate 250ms after the last keystroke
+// so mid-typing states (3, 30, 300 on the way to 3000) never render.
+let renderTimer = null;
+
+/**
+ * Accept the suggested (calculated) payment into an empty payment field.
+ * Accepting the default means the field goes back to tracking the
+ * calculated value as other inputs change.
+ */
+function acceptSuggestedPayment(prefix) {
+  const field = form.elements[prefix + 'Payment'];
+  if (field.value.trim() !== '' || !field.placeholder) return;
+  field.value = field.placeholder;
+  delete field.dataset.custom;
+  syncPaymentDefaults();
+  clearTimeout(renderTimer);
+  render();
+  field.focus();
+}
+
+for (const button of document.querySelectorAll('.use-suggested')) {
+  button.addEventListener('click', () => acceptSuggestedPayment(button.dataset.payment));
+}
+
+// Tab or Enter in an empty payment field accepts the suggestion,
+// the autocomplete convention; Tab then moves on as usual.
+for (const prefix of ['current', 'refinance']) {
+  form.elements[prefix + 'Payment'].addEventListener('keydown', (event) => {
+    if ((event.key === 'Tab' && !event.shiftKey) || event.key === 'Enter') {
+      if (event.currentTarget.value.trim() === '') {
+        acceptSuggestedPayment(prefix);
+        if (event.key === 'Enter') event.preventDefault();
+      }
+    }
+  });
+}
+
+function scheduleRender() {
+  clearTimeout(renderTimer);
+  renderTimer = setTimeout(render, 250);
+}
+
+form.addEventListener('input', (event) => {
+  if (event.target.name === 'currentPayment' || event.target.name === 'refinancePayment') {
+    event.target.dataset.custom = 'true';
+  }
+  syncPaymentDefaults();
+  scheduleRender();
+});
+syncPaymentDefaults();
 render();

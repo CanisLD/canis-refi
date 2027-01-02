@@ -85,3 +85,30 @@ test('refinanceProjection validates like the Java handler', () => {
   badRate.loanDetails.interestRate = 0;
   assert.equal(refinanceProjection({ takeNth: 1, currentLoan: badRate, refinanceLoan: loanB }).ok, false);
 });
+
+test('chosen payment per period recalculates the schedule', () => {
+  const higher = amortizationSchedule(loanA.loanDetails, 3000);
+  assert.ok(higher.length < 360, 'larger payment pays off early');
+  assert.equal(roundHalfEven(higher[higher.length - 1].balance), 0);
+  assert.ok(higher[higher.length - 1].amount <= 3000, 'final payment is smaller');
+  const higherTotal = higher.reduce((sum, p) => sum + p.amount, 0);
+  assert.ok(higherTotal < 2245.22 * 360, 'less interest overall');
+
+  const lower = amortizationSchedule(loanA.loanDetails, 2000);
+  assert.ok(lower.length > 360, 'smaller payment extends past the term');
+  assert.equal(roundHalfEven(lower[lower.length - 1].balance), 0);
+
+  // Default (no chosen payment) is unchanged.
+  assert.equal(amortizationSchedule(loanA.loanDetails).length, 360);
+});
+
+test('chosen payment flows into projections and validation', () => {
+  const loan = { ...loanA, cost: 0, paymentPerPeriod: 3000 };
+  const accumulation = accumulationOnIndividualLoan(loan, 1);
+  assert.ok(accumulation.length < 360);
+  assert.equal(refinanceProjection({ takeNth: 12, currentLoan: loan, refinanceLoan: loanB }).ok, true);
+  assert.equal(
+    refinanceProjection({ takeNth: 12, currentLoan: { ...loan, paymentPerPeriod: 0 }, refinanceLoan: loanB }).ok,
+    false
+  );
+});

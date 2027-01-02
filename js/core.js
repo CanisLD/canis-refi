@@ -44,26 +44,42 @@ export function calcPerPaymentPrincipal(payment, outstandingLoanBalance, perPaym
 /**
  * Full amortization schedule for one loan.
  * loanDetails: { amount, interestRate, paymentFrequency, numberOfTerms }
+ * paymentPerPeriod (optional): user-chosen payment instead of the
+ * calculated amortized payment. The schedule then runs until the
+ * balance is paid off — earlier for a larger payment, later for a
+ * smaller one — with a smaller final payment. A payment that does
+ * not cover interest never pays the loan off; the schedule is capped
+ * at 100 years of payments and the balance remains.
  * Returns [{ amount, principal, interest, balance }, ...]
  */
-export function amortizationSchedule(loanDetails) {
+export function amortizationSchedule(loanDetails, paymentPerPeriod) {
   const { amount, interestRate, paymentFrequency, numberOfTerms } = loanDetails;
   const totalNumberOfPayments = paymentFrequency * numberOfTerms;
   const perPaymentInterestRate = interestRate / paymentFrequency;
   const amortizedPayment = calcAmortizedPayment(amount, perPaymentInterestRate, totalNumberOfPayments);
+  const chosenPayment = paymentPerPeriod ?? amortizedPayment;
+  const maxPayments = paymentPerPeriod == null
+    ? totalNumberOfPayments
+    : paymentFrequency * 100;
 
   const payments = [];
   let outstandingLoanBalance = amount;
-  for (let i = 0; i < totalNumberOfPayments; i++) {
-    const principal = calcPerPaymentPrincipal(amortizedPayment, outstandingLoanBalance, perPaymentInterestRate);
+  for (let i = 0; i < maxPayments && outstandingLoanBalance > 0; i++) {
+    const interest = outstandingLoanBalance * perPaymentInterestRate;
+    // Final payment: only what is owed, when the chosen payment covers it.
+    const paymentAmount = paymentPerPeriod != null
+      ? Math.min(chosenPayment, outstandingLoanBalance + interest)
+      : chosenPayment;
+    const principal = paymentAmount - interest;
     const payment = {
-      amount: amortizedPayment,
+      amount: paymentAmount,
       principal,
-      interest: amortizedPayment - principal,
-      balance: outstandingLoanBalance - principal,
+      interest,
+      balance: Math.max(outstandingLoanBalance - principal, 0),
     };
     payments.push(payment);
     outstandingLoanBalance = payment.balance;
+    if (paymentPerPeriod == null && i === totalNumberOfPayments - 1) break;
   }
   return payments;
 }
@@ -86,6 +102,7 @@ export function validateLoanDetails(details) {
 export function validateLoanSegment(loan) {
   if (!loan || loan.label == null || loan.loanDetails == null) return false;
   if (loan.start < 0 || loan.end < 0 || loan.start > loan.end) return false;
+  if (loan.paymentPerPeriod != null && !(loan.paymentPerPeriod > 0)) return false;
   return validateLoanDetails(loan.loanDetails);
 }
 
@@ -106,7 +123,7 @@ export function validateRequest(request) {
 export function projectedPayments(loans) {
   const payments = [];
   for (const loan of loans) {
-    const schedule = amortizationSchedule(loan.loanDetails);
+    const schedule = amortizationSchedule(loan.loanDetails, loan.paymentPerPeriod);
     payments.push(...schedule.slice(0, loan.end - loan.start));
   }
   return payments;
@@ -153,7 +170,7 @@ export function accumulatePayments(payments, loans, takeNth = DEFAULT_TAKE_NTH) 
 
 /** Cumulative totals for a single loan over its full term. */
 export function accumulationOnIndividualLoan(loan, takeNth = DEFAULT_TAKE_NTH) {
-  return accumulatePayments(amortizationSchedule(loan.loanDetails), [loan], takeNth);
+  return accumulatePayments(amortizationSchedule(loan.loanDetails, loan.paymentPerPeriod), [loan], takeNth);
 }
 
 /** Cumulative totals across the combined loan segments. */
