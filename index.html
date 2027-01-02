@@ -24,21 +24,22 @@
       <label>Payments per year <input name="currentFrequency" type="number" min="2" step="1" value="12"></label>
       <label>Term (years) <input name="currentTerms" type="number" min="1" step="1" value="30"></label>
       <label>Payment per period ($) <input name="currentPayment" type="number" min="0" step="any"></label>
-      <button type="button" class="use-suggested" data-payment="current" hidden></button>
+      <button type="button" class="use-suggested" data-suggested-for="currentPayment" hidden></button>
       <label>Upfront cost ($) <input name="currentCost" type="number" step="any" value="0"></label>
     </fieldset>
 
     <fieldset>
       <legend>Refinance loan</legend>
+      <label>Refinance after (periods) <input name="refinanceAfter" type="number" min="0" step="1" value="70"></label>
       <label>Label <input name="refinanceLabel" type="text" value="Refinance Loan B"></label>
-      <label>Amount ($) <input name="refinanceAmount" type="number" min="0" step="any" value="440000"></label>
+      <label>Amount ($) <input name="refinanceAmount" type="number" min="0" step="any"></label>
+      <button type="button" class="use-suggested" data-suggested-for="refinanceAmount" hidden></button>
       <label>Interest rate (% / year) <input name="refinanceRate" type="number" min="0" step="any" value="3.0"></label>
       <label>Payments per year <input name="refinanceFrequency" type="number" min="2" step="1" value="12"></label>
       <label>Term (years) <input name="refinanceTerms" type="number" min="1" step="1" value="30"></label>
       <label>Payment per period ($) <input name="refinancePayment" type="number" min="0" step="any"></label>
-      <button type="button" class="use-suggested" data-payment="refinance" hidden></button>
+      <button type="button" class="use-suggested" data-suggested-for="refinancePayment" hidden></button>
       <label>Upfront cost ($) <input name="refinanceCost" type="number" step="any" value="0"></label>
-      <label>Refinance after (periods) <input name="refinanceAfter" type="number" min="0" step="1" value="70"></label>
     </fieldset>
 
     <fieldset>
