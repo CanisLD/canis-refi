@@ -31,18 +31,36 @@ function readLoan(prefix) {
   const get = (name) => form.elements[prefix + name].value;
   const num = (name) => Number(get(name));
   const paymentValue = get('Payment').trim();
+  const loanDetails = {
+    amount: num('Amount'),
+    interestRate: num('Rate') / 100,
+    paymentFrequency: num('Frequency'),
+    numberOfTerms: num('Terms'),
+  };
+  const paymentPerPeriod = paymentValue === '' ? undefined : Number(paymentValue);
+  // Start/end periods are derived, not entered: the current loan runs
+  // from 0 to the refinance point, and the refinance loan runs from
+  // there until its schedule pays off.
+  const refinanceAfter = Number(form.elements.refinanceAfter.value);
+  let start;
+  let end;
+  if (prefix === 'current') {
+    start = 0;
+    end = refinanceAfter;
+  } else {
+    start = refinanceAfter;
+    const { amount, interestRate, paymentFrequency, numberOfTerms } = loanDetails;
+    const valid = amount > 0 && interestRate > 0 && paymentFrequency > 1 && numberOfTerms >= 1
+      && (paymentPerPeriod === undefined || paymentPerPeriod > 0);
+    end = start + (valid ? amortizationSchedule(loanDetails, paymentPerPeriod).length : 0);
+  }
   return {
     label: get('Label'),
-    start: num('Start'),
-    end: num('End'),
+    start,
+    end,
     cost: num('Cost'),
-    paymentPerPeriod: paymentValue === '' ? undefined : Number(paymentValue),
-    loanDetails: {
-      amount: num('Amount'),
-      interestRate: num('Rate') / 100,
-      paymentFrequency: num('Frequency'),
-      numberOfTerms: num('Terms'),
-    },
+    paymentPerPeriod,
+    loanDetails,
   };
 }
 
