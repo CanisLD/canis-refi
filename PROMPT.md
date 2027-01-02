@@ -42,7 +42,7 @@ runs from there until its schedule pays off.
 Three fields have calculated defaults, all following the same pattern:
 
 - Each loan's **Payment per period** defaults to its calculated
-  amortized payment ($2,245.22 / $1,850.79 with the sample inputs).
+  amortized payment ($2,245.22 / $1,850.80 with the sample inputs).
 - The **Refinance amount** defaults to the current loan's remaining
   balance at the refinance point ($438,989.99 after 70 payments).
 
