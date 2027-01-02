@@ -563,6 +563,12 @@ function render() {
       invalid ? `Enter a payment per period. Suggested: ${field.placeholder}` : ''
     );
   }
+  for (const button of document.querySelectorAll('.use-suggested')) {
+    const prefix = button.dataset.payment;
+    const field = form.elements[prefix + 'Payment'];
+    button.hidden = !emptyPayments.includes(prefix);
+    button.textContent = `Use suggested ${moneyExact.format(Number(field.placeholder))}`;
+  }
   if (emptyPayments.length > 0) {
     const suggestions = emptyPayments
       .map((prefix) => {
@@ -666,6 +672,38 @@ function render() {
   const refinancedAmort = amortizationTable(refinanceLoan);
   refinancedAmortBody.innerHTML = refinancedAmort.rows;
   refinancedAmortFoot.innerHTML = refinancedAmort.foot;
+}
+
+/**
+ * Accept the suggested (calculated) payment into an empty payment field.
+ * Accepting the default means the field goes back to tracking the
+ * calculated value as other inputs change.
+ */
+function acceptSuggestedPayment(prefix) {
+  const field = form.elements[prefix + 'Payment'];
+  if (field.value.trim() !== '' || !field.placeholder) return;
+  field.value = field.placeholder;
+  delete field.dataset.custom;
+  syncPaymentDefaults();
+  render();
+  field.focus();
+}
+
+for (const button of document.querySelectorAll('.use-suggested')) {
+  button.addEventListener('click', () => acceptSuggestedPayment(button.dataset.payment));
+}
+
+// Tab or Enter in an empty payment field accepts the suggestion,
+// the autocomplete convention; Tab then moves on as usual.
+for (const prefix of ['current', 'refinance']) {
+  form.elements[prefix + 'Payment'].addEventListener('keydown', (event) => {
+    if ((event.key === 'Tab' && !event.shiftKey) || event.key === 'Enter') {
+      if (event.currentTarget.value.trim() === '') {
+        acceptSuggestedPayment(prefix);
+        if (event.key === 'Enter') event.preventDefault();
+      }
+    }
+  });
 }
 
 form.addEventListener('input', (event) => {

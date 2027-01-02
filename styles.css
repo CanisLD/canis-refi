@@ -93,3 +93,9 @@ input[aria-invalid="true"] { border-color: #c0392b; outline-color: #c0392b; }
 @media (prefers-color-scheme: dark) {
   input[aria-invalid="true"] { border-color: #e57373; outline-color: #e57373; }
 }
+
+.use-suggested {
+  font: inherit; font-size: 0.85rem; cursor: pointer;
+  background: none; border: none; padding: 0.15rem 0;
+  color: var(--refi); text-decoration: underline; text-align: left;
+}
