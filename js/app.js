@@ -30,11 +30,13 @@ const moneyExact = new Intl.NumberFormat('en-US', {
 function readLoan(prefix) {
   const get = (name) => form.elements[prefix + name].value;
   const num = (name) => Number(get(name));
+  const paymentValue = get('Payment').trim();
   return {
     label: get('Label'),
     start: num('Start'),
     end: num('End'),
     cost: num('Cost'),
+    paymentPerPeriod: paymentValue === '' ? undefined : Number(paymentValue),
     loanDetails: {
       amount: num('Amount'),
       interestRate: num('Rate') / 100,
@@ -44,9 +46,32 @@ function readLoan(prefix) {
   };
 }
 
-function monthlyPayment(loan) {
+function calculatedPayment(loan) {
   const schedule = amortizationSchedule(loan.loanDetails);
   return schedule.length ? schedule[0].amount : 0;
+}
+
+function monthlyPayment(loan) {
+  return loan.paymentPerPeriod ?? calculatedPayment(loan);
+}
+
+/**
+ * Payment fields default to the calculated amortized payment. Until the
+ * user edits a payment field themselves, it tracks the calculated value
+ * as amount/rate/term/frequency change; once edited, their value stands.
+ * Clearing the field returns it to the calculated default.
+ */
+function syncPaymentDefaults() {
+  for (const prefix of ['current', 'refinance']) {
+    const field = form.elements[prefix + 'Payment'];
+    if (field.dataset.custom === 'true' && field.value.trim() !== '') continue;
+    delete field.dataset.custom;
+    const loan = readLoan(prefix);
+    const { amount, interestRate, paymentFrequency, numberOfTerms } = loan.loanDetails;
+    if (amount > 0 && interestRate > 0 && paymentFrequency > 1 && numberOfTerms >= 1) {
+      field.value = calculatedPayment(loan).toFixed(2);
+    }
+  }
 }
 
 /**
@@ -487,31 +512,27 @@ function drawCharts(state) {
  * remaining balance. Periods count from the start of that loan.
  */
 function amortizationTable(loan) {
-  const { amount, interestRate, paymentFrequency, numberOfTerms } = loan.loanDetails;
-  const periods = Math.round(numberOfTerms * paymentFrequency);
-  const periodicRate = interestRate / paymentFrequency;
-  const payment = monthlyPayment(loan);
-  let balance = amount;
+  const schedule = amortizationSchedule(loan.loanDetails, loan.paymentPerPeriod);
+  let totalPaid = 0;
   let totalInterest = 0;
-  const rows = [];
-  for (let period = 1; period <= periods; period++) {
-    const interest = balance * periodicRate;
-    const principal = payment - interest;
-    balance = Math.max(balance - principal, 0);
-    totalInterest += interest;
-    rows.push(`<tr>
-      <td>${period}</td>
-      <td>${moneyExact.format(payment)}</td>
-      <td>${moneyExact.format(interest)}</td>
-      <td>${moneyExact.format(principal)}</td>
-      <td>${moneyExact.format(balance)}</td>
-    </tr>`);
-  }
+  let totalPrincipal = 0;
+  const rows = schedule.map((payment, i) => {
+    totalPaid += payment.amount;
+    totalInterest += payment.interest;
+    totalPrincipal += payment.principal;
+    return `<tr>
+      <td>${i + 1}</td>
+      <td>${moneyExact.format(payment.amount)}</td>
+      <td>${moneyExact.format(payment.interest)}</td>
+      <td>${moneyExact.format(payment.principal)}</td>
+      <td>${moneyExact.format(payment.balance)}</td>
+    </tr>`;
+  });
   const foot = `<tr>
     <td>Total</td>
-    <td>${moneyExact.format(payment * periods)}</td>
+    <td>${moneyExact.format(totalPaid)}</td>
     <td>${moneyExact.format(totalInterest)}</td>
-    <td>${moneyExact.format(amount)}</td>
+    <td>${moneyExact.format(totalPrincipal)}</td>
     <td></td>
   </tr>`;
   return { rows: rows.join(''), foot };
@@ -538,7 +559,7 @@ function render() {
   if (!result.ok) {
     errorEl.hidden = false;
     errorEl.textContent =
-      'Invalid values. Amounts, rates, and terms must be positive, ' +
+      'Invalid values. Amounts, rates, terms, and payments must be positive, ' +
       'payments per year must be more than 1, start must not exceed end, ' +
       'and "show every Nth period" must be at least 1.';
     summaryEl.innerHTML = '';
@@ -622,5 +643,12 @@ function render() {
   refinancedAmortFoot.innerHTML = refinancedAmort.foot;
 }
 
-form.addEventListener('input', render);
+form.addEventListener('input', (event) => {
+  if (event.target.name === 'currentPayment' || event.target.name === 'refinancePayment') {
+    event.target.dataset.custom = 'true';
+  }
+  syncPaymentDefaults();
+  render();
+});
+syncPaymentDefaults();
 render();
