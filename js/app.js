@@ -1,7 +1,6 @@
 import {
   refinanceProjection,
-  accumulationOnIndividualLoan,
-  combinedAccumulation,
+  cumulativeByMonth,
   amortizationSchedule,
 } from './core.js';
 
@@ -81,7 +80,31 @@ function monthlyPayment(loan) {
  * emptied field stays empty and invalid, so it can be retyped, rather
  * than refilling with the default.
  */
+/**
+ * The refinance amount defaults to the current loan's remaining balance
+ * at the refinance point. Same pattern as the payment fields: the
+ * calculated value is the suggested input (placeholder), the field
+ * tracks it until edited, and an emptied field stays empty and invalid.
+ */
+function syncRefinanceAmountDefault() {
+  const field = form.elements.refinanceAmount;
+  const current = readLoan('current');
+  const { amount, interestRate, paymentFrequency, numberOfTerms } = current.loanDetails;
+  const refinanceAfter = Number(form.elements.refinanceAfter.value);
+  if (!(amount > 0 && interestRate > 0 && paymentFrequency > 1 && numberOfTerms >= 1)) return;
+  if (!(refinanceAfter >= 0)) return;
+  if (current.paymentPerPeriod !== undefined && !(current.paymentPerPeriod > 0)) return;
+  const schedule = amortizationSchedule(current.loanDetails, current.paymentPerPeriod);
+  const balance = refinanceAfter === 0
+    ? amount
+    : schedule[Math.min(refinanceAfter, schedule.length) - 1].balance;
+  const suggested = balance.toFixed(2);
+  field.placeholder = suggested;
+  if (field.dataset.custom !== 'true') field.value = suggested;
+}
+
 function syncPaymentDefaults() {
+  syncRefinanceAmountDefault();
   for (const prefix of ['current', 'refinance']) {
     const field = form.elements[prefix + 'Payment'];
     const loan = readLoan(prefix);
@@ -140,7 +163,7 @@ function drawChart(state) {
   const y = (value) => pad.top + plotH - (value / maxValue) * plotH;
   const months = (period) => Math.round(period * monthsPerPeriod);
   const cumulativeAt = (monthly, period) =>
-    period <= 0 ? 0 : monthly[Math.min(period, monthly.length) - 1].amount;
+    period < 1 ? 0 : monthly[Math.min(Math.floor(period), monthly.length) - 1].amount;
 
   ctx.font = '12px system-ui, sans-serif';
 
@@ -398,7 +421,7 @@ function drawDiffChart(state) {
   if (maxPeriod === 0) return;
 
   const cumulativeAt = (monthly, period) =>
-    period <= 0 ? 0 : monthly[Math.min(period, monthly.length) - 1].amount;
+    period < 1 ? 0 : monthly[Math.min(Math.floor(period), monthly.length) - 1].amount;
   const diffAt = (period) => cumulativeAt(refiMonthly, period) - cumulativeAt(keepMonthly, period);
 
   let minDiff = 0;
@@ -570,29 +593,32 @@ for (const button of document.querySelectorAll('.tabs button')) {
 }
 
 function render() {
-  const emptyPayments = ['current', 'refinance'].filter(
-    (prefix) => form.elements[prefix + 'Payment'].value.trim() === ''
+  const suggestedFields = [
+    { name: 'currentPayment', label: 'Current loan payment' },
+    { name: 'refinancePayment', label: 'Refinance loan payment' },
+    { name: 'refinanceAmount', label: 'Refinance amount' },
+  ];
+  const emptyFields = suggestedFields.filter(
+    ({ name }) => form.elements[name].value.trim() === ''
   );
-  for (const prefix of ['current', 'refinance']) {
-    const field = form.elements[prefix + 'Payment'];
-    const invalid = emptyPayments.includes(prefix);
+  for (const { name, label } of suggestedFields) {
+    const field = form.elements[name];
+    const invalid = emptyFields.some((empty) => empty.name === name);
     field.setAttribute('aria-invalid', String(invalid));
     field.setCustomValidity(
-      invalid ? `Enter a payment per period. Suggested: ${field.placeholder}` : ''
+      invalid ? `Enter the ${label.toLowerCase()}. Suggested: ${field.placeholder}` : ''
     );
   }
   for (const button of document.querySelectorAll('.use-suggested')) {
-    const prefix = button.dataset.payment;
-    const field = form.elements[prefix + 'Payment'];
-    button.hidden = !emptyPayments.includes(prefix);
+    const field = form.elements[button.dataset.suggestedFor];
+    button.hidden = field.value.trim() !== '';
     button.textContent = `Use suggested ${moneyExact.format(Number(field.placeholder))}`;
   }
-  if (emptyPayments.length > 0) {
-    const suggestions = emptyPayments
-      .map((prefix) => {
-        const field = form.elements[prefix + 'Payment'];
-        const label = prefix === 'current' ? 'Current loan' : 'Refinance loan';
-        return `${label} payment is empty — suggested ${moneyExact.format(Number(field.placeholder))}.`;
+  if (emptyFields.length > 0) {
+    const suggestions = emptyFields
+      .map(({ name, label }) => {
+        const field = form.elements[name];
+        return `${label} is empty — suggested ${moneyExact.format(Number(field.placeholder))}.`;
       })
       .join(' ');
     errorEl.hidden = false;
@@ -624,10 +650,15 @@ function render() {
   }
   errorEl.hidden = true;
 
-  // Per-period series; display sampling adds the final period when the
-  // horizon is not a multiple of takeNth (e.g. 430 periods at takeNth 12).
-  const keepMonthly = accumulationOnIndividualLoan(currentLoan, 1);
-  const refiMonthly = combinedAccumulation([currentLoan, refinanceLoan], 1);
+  // Cumulative-by-month series, aligned on time so different
+  // payments-per-year frequencies compare correctly. Display sampling
+  // adds the final month when the horizon is not a multiple of takeNth.
+  const refinanceAfter = Number(form.elements.refinanceAfter.value);
+  const { keep: keepMonthly, refinance: refiMonthly } = cumulativeByMonth(
+    currentLoan,
+    refinanceLoan,
+    refinanceAfter
+  );
   const keep = sampledPoints(keepMonthly, takeNth);
   const refi = sampledPoints(refiMonthly, takeNth);
   const keepTotal = keepMonthly.length ? keepMonthly[keepMonthly.length - 1].amount : 0;
@@ -659,8 +690,8 @@ function render() {
   drawCharts({
     keepMonthly,
     refiMonthly,
-    refiStart: refinanceLoan.start,
-    monthsPerPeriod: 12 / currentLoan.loanDetails.paymentFrequency,
+    refiStart: refinanceAfter * (12 / currentLoan.loanDetails.paymentFrequency),
+    monthsPerPeriod: 1,
     hoverPeriod: null,
   });
 
@@ -671,15 +702,16 @@ function render() {
   for (const period of periods) {
     const keepAt =
       period <= keepMonthly.length ? keepMonthly[period - 1].amount : keepTotal;
-    const refiAt = period <= refiMonthly.length ? refiMonthly[period - 1].amount : null;
-    const diff = refiAt === null ? null : refiAt - keepAt;
+    // Carry each scenario's final cumulative value past its payoff, so
+    // the difference is shown until both terms have ended.
+    const refiAt =
+      period <= refiMonthly.length ? refiMonthly[period - 1].amount : refiTotal;
+    const diff = refiAt - keepAt;
     rows.push(`<tr>
       <td>${period}</td>
       <td>${moneyExact.format(keepAt)}</td>
-      <td>${refiAt === null ? '—' : moneyExact.format(refiAt)}</td>
-      <td class="${diff !== null && diff < 0 ? 'negative' : ''}">${
-        diff === null ? '—' : moneyExact.format(diff)
-      }</td>
+      <td>${moneyExact.format(refiAt)}</td>
+      <td class="${diff < 0 ? 'negative' : ''}">${moneyExact.format(diff)}</td>
     </tr>`);
   }
   tableBody.innerHTML = rows.join('');
@@ -701,8 +733,8 @@ let renderTimer = null;
  * Accepting the default means the field goes back to tracking the
  * calculated value as other inputs change.
  */
-function acceptSuggestedPayment(prefix) {
-  const field = form.elements[prefix + 'Payment'];
+function acceptSuggested(fieldName) {
+  const field = form.elements[fieldName];
   if (field.value.trim() !== '' || !field.placeholder) return;
   field.value = field.placeholder;
   delete field.dataset.custom;
@@ -713,16 +745,16 @@ function acceptSuggestedPayment(prefix) {
 }
 
 for (const button of document.querySelectorAll('.use-suggested')) {
-  button.addEventListener('click', () => acceptSuggestedPayment(button.dataset.payment));
+  button.addEventListener('click', () => acceptSuggested(button.dataset.suggestedFor));
 }
 
 // Tab or Enter in an empty payment field accepts the suggestion,
 // the autocomplete convention; Tab then moves on as usual.
-for (const prefix of ['current', 'refinance']) {
-  form.elements[prefix + 'Payment'].addEventListener('keydown', (event) => {
+for (const fieldName of ['currentPayment', 'refinancePayment', 'refinanceAmount']) {
+  form.elements[fieldName].addEventListener('keydown', (event) => {
     if ((event.key === 'Tab' && !event.shiftKey) || event.key === 'Enter') {
       if (event.currentTarget.value.trim() === '') {
-        acceptSuggestedPayment(prefix);
+        acceptSuggested(fieldName);
         if (event.key === 'Enter') event.preventDefault();
       }
     }
@@ -735,7 +767,7 @@ function scheduleRender() {
 }
 
 form.addEventListener('input', (event) => {
-  if (event.target.name === 'currentPayment' || event.target.name === 'refinancePayment') {
+  if (['currentPayment', 'refinancePayment', 'refinanceAmount'].includes(event.target.name)) {
     event.target.dataset.custom = 'true';
   }
   syncPaymentDefaults();
