@@ -6,7 +6,7 @@ No server, no Lambda, no build step.
 Open `index.html` in a browser (or serve the folder with any static host,
 e.g. GitHub Pages). Enter the current loan and the refinance loan; the page
 projects cumulative payments for keeping the current loan versus
-refinancing, with a chart, a per-period table, and the break-even period.
+refinancing, with charts, a comparison table, and amortization tables.
 
 ## Layout
 
