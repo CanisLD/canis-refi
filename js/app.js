@@ -674,6 +674,10 @@ function render() {
   refinancedAmortFoot.innerHTML = refinancedAmort.foot;
 }
 
+// Live updates, debounced: recalculate 250ms after the last keystroke
+// so mid-typing states (3, 30, 300 on the way to 3000) never render.
+let renderTimer = null;
+
 /**
  * Accept the suggested (calculated) payment into an empty payment field.
  * Accepting the default means the field goes back to tracking the
@@ -685,6 +689,7 @@ function acceptSuggestedPayment(prefix) {
   field.value = field.placeholder;
   delete field.dataset.custom;
   syncPaymentDefaults();
+  clearTimeout(renderTimer);
   render();
   field.focus();
 }
@@ -706,12 +711,17 @@ for (const prefix of ['current', 'refinance']) {
   });
 }
 
+function scheduleRender() {
+  clearTimeout(renderTimer);
+  renderTimer = setTimeout(render, 250);
+}
+
 form.addEventListener('input', (event) => {
   if (event.target.name === 'currentPayment' || event.target.name === 'refinancePayment') {
     event.target.dataset.custom = 'true';
   }
   syncPaymentDefaults();
-  render();
+  scheduleRender();
 });
 syncPaymentDefaults();
 render();
