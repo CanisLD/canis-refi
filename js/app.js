@@ -698,15 +698,16 @@ function render() {
   for (const period of periods) {
     const keepAt =
       period <= keepMonthly.length ? keepMonthly[period - 1].amount : keepTotal;
-    const refiAt = period <= refiMonthly.length ? refiMonthly[period - 1].amount : null;
-    const diff = refiAt === null ? null : refiAt - keepAt;
+    // Carry each scenario's final cumulative value past its payoff, so
+    // the difference is shown until both terms have ended.
+    const refiAt =
+      period <= refiMonthly.length ? refiMonthly[period - 1].amount : refiTotal;
+    const diff = refiAt - keepAt;
     rows.push(`<tr>
       <td>${period}</td>
       <td>${moneyExact.format(keepAt)}</td>
-      <td>${refiAt === null ? '—' : moneyExact.format(refiAt)}</td>
-      <td class="${diff !== null && diff < 0 ? 'negative' : ''}">${
-        diff === null ? '—' : moneyExact.format(diff)
-      }</td>
+      <td>${moneyExact.format(refiAt)}</td>
+      <td class="${diff < 0 ? 'negative' : ''}">${moneyExact.format(diff)}</td>
     </tr>`);
   }
   tableBody.innerHTML = rows.join('');
