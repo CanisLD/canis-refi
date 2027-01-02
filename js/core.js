@@ -203,3 +203,60 @@ export function refinanceProjection(request) {
     ),
   };
 }
+
+/**
+ * Cumulative paid by month for both scenarios, aligned on time rather
+ * than payment count, so loans with different payments-per-year
+ * frequencies compare correctly. Each payment lands at its own time
+ * (payment k of a loan with frequency f lands at month k * 12 / f);
+ * the series entry for month m is the total of payments made by then.
+ * The refinance scenario pays the current loan for refinanceAfter
+ * payments, then the refinance loan from that month onward. Upfront
+ * costs attach to each segment's first payment, as in the Java model.
+ * Returns { keep, refinance } as [{ amount }, ...] indexed by month-1.
+ */
+export function cumulativeByMonth(currentLoan, refinanceLoan, refinanceAfter) {
+  const segmentEvents = (loan, count, startMonth) => {
+    const schedule = amortizationSchedule(loan.loanDetails, loan.paymentPerPeriod);
+    const monthsPerPayment = 12 / loan.loanDetails.paymentFrequency;
+    return schedule.slice(0, count).map((payment, i) => ({
+      month: startMonth + (i + 1) * monthsPerPayment,
+      amount: payment.amount + (i === 0 ? loan.cost : 0),
+    }));
+  };
+
+  const currentSchedule = amortizationSchedule(
+    currentLoan.loanDetails,
+    currentLoan.paymentPerPeriod
+  );
+  const refinanceMonth =
+    refinanceAfter * (12 / currentLoan.loanDetails.paymentFrequency);
+
+  const keepEvents = segmentEvents(currentLoan, currentSchedule.length, 0);
+  const refinanceEvents = [
+    ...segmentEvents(currentLoan, refinanceAfter, 0),
+    ...segmentEvents(
+      refinanceLoan,
+      amortizationSchedule(refinanceLoan.loanDetails, refinanceLoan.paymentPerPeriod).length,
+      refinanceMonth
+    ),
+  ];
+
+  const byMonth = (events) => {
+    if (events.length === 0) return [];
+    const lastMonth = Math.ceil(events[events.length - 1].month - 1e-9);
+    const series = [];
+    let cents = 0;
+    let index = 0;
+    for (let month = 1; month <= lastMonth; month++) {
+      while (index < events.length && events[index].month <= month + 1e-9) {
+        cents += roundHalfEvenCents(events[index].amount);
+        index += 1;
+      }
+      series.push({ amount: cents / 100 });
+    }
+    return series;
+  };
+
+  return { keep: byMonth(keepEvents), refinance: byMonth(refinanceEvents) };
+}

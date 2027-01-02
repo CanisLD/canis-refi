@@ -112,3 +112,37 @@ test('chosen payment flows into projections and validation', () => {
     false
   );
 });
+
+test('cumulativeByMonth aligns different payment frequencies on time', async () => {
+  const { cumulativeByMonth } = await import('../js/core.js');
+  const quarterlyRefi = {
+    ...loanB,
+    cost: 0,
+    loanDetails: { ...loanB.loanDetails, paymentFrequency: 4 },
+  };
+  const current = { ...loanA, cost: 0 };
+  const { keep, refinance } = cumulativeByMonth(current, quarterlyRefi, 70);
+  assert.equal(keep.length, 360);
+  assert.equal(refinance.length, 430); // 70 months + 120 quarterly payments over 360 months
+  // Before the refinance point both scenarios have paid the same.
+  assert.equal(refinance[69].amount, keep[69].amount);
+  // Quarterly payments land every 3 months: no change in between.
+  assert.equal(refinance[71].amount, refinance[70].amount);
+  assert.ok(refinance[72].amount > refinance[71].amount);
+  // Totals are complete at the final month.
+  assert.ok(refinance[429].amount > refinance[69].amount);
+});
+
+test('cumulativeByMonth matches per-period accumulation at equal frequency', async () => {
+  const { cumulativeByMonth } = await import('../js/core.js');
+  const { keep, refinance } = cumulativeByMonth(loanA, loanB, 69);
+  const keepExpected = accumulationOnIndividualLoan(loanA, 1);
+  const refiExpected = combinedAccumulation([loanA, loanB], 1);
+  assert.equal(keep.length, keepExpected.length);
+  assert.equal(keep[keep.length - 1].amount, keepExpected[keepExpected.length - 1].amount);
+  assert.equal(refinance.length, refiExpected.length);
+  assert.equal(
+    refinance[refinance.length - 1].amount,
+    refiExpected[refiExpected.length - 1].amount
+  );
+});

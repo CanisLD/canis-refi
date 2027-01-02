@@ -1,7 +1,6 @@
 import {
   refinanceProjection,
-  accumulationOnIndividualLoan,
-  combinedAccumulation,
+  cumulativeByMonth,
   amortizationSchedule,
 } from './core.js';
 
@@ -164,7 +163,7 @@ function drawChart(state) {
   const y = (value) => pad.top + plotH - (value / maxValue) * plotH;
   const months = (period) => Math.round(period * monthsPerPeriod);
   const cumulativeAt = (monthly, period) =>
-    period <= 0 ? 0 : monthly[Math.min(period, monthly.length) - 1].amount;
+    period < 1 ? 0 : monthly[Math.min(Math.floor(period), monthly.length) - 1].amount;
 
   ctx.font = '12px system-ui, sans-serif';
 
@@ -422,7 +421,7 @@ function drawDiffChart(state) {
   if (maxPeriod === 0) return;
 
   const cumulativeAt = (monthly, period) =>
-    period <= 0 ? 0 : monthly[Math.min(period, monthly.length) - 1].amount;
+    period < 1 ? 0 : monthly[Math.min(Math.floor(period), monthly.length) - 1].amount;
   const diffAt = (period) => cumulativeAt(refiMonthly, period) - cumulativeAt(keepMonthly, period);
 
   let minDiff = 0;
@@ -651,10 +650,15 @@ function render() {
   }
   errorEl.hidden = true;
 
-  // Per-period series; display sampling adds the final period when the
-  // horizon is not a multiple of takeNth (e.g. 430 periods at takeNth 12).
-  const keepMonthly = accumulationOnIndividualLoan(currentLoan, 1);
-  const refiMonthly = combinedAccumulation([currentLoan, refinanceLoan], 1);
+  // Cumulative-by-month series, aligned on time so different
+  // payments-per-year frequencies compare correctly. Display sampling
+  // adds the final month when the horizon is not a multiple of takeNth.
+  const refinanceAfter = Number(form.elements.refinanceAfter.value);
+  const { keep: keepMonthly, refinance: refiMonthly } = cumulativeByMonth(
+    currentLoan,
+    refinanceLoan,
+    refinanceAfter
+  );
   const keep = sampledPoints(keepMonthly, takeNth);
   const refi = sampledPoints(refiMonthly, takeNth);
   const keepTotal = keepMonthly.length ? keepMonthly[keepMonthly.length - 1].amount : 0;
@@ -686,8 +690,8 @@ function render() {
   drawCharts({
     keepMonthly,
     refiMonthly,
-    refiStart: refinanceLoan.start,
-    monthsPerPeriod: 12 / currentLoan.loanDetails.paymentFrequency,
+    refiStart: refinanceAfter * (12 / currentLoan.loanDetails.paymentFrequency),
+    monthsPerPeriod: 1,
     hoverPeriod: null,
   });
 

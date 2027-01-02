@@ -44,7 +44,7 @@
 
     <fieldset>
       <legend>Display</legend>
-      <label>Show every Nth period <input name="takeNth" type="number" min="1" step="1" value="12"></label>
+      <label>Show every Nth month <input name="takeNth" type="number" min="1" step="1" value="12"></label>
     </fieldset>
   </form>
 
@@ -65,7 +65,7 @@
   <table id="results">
     <thead>
       <tr>
-        <th>Period</th>
+        <th>Month</th>
         <th>Keep current loan<br>(cumulative paid)</th>
         <th>Refinance<br>(cumulative paid)</th>
         <th>Difference<br>(refinance − keep)</th>
@@ -96,7 +96,8 @@
   </section>
 
   <footer>
-    <p>Periods are payment counts. The current loan runs until the
+    <p>Months are counted from the start of the current loan, so loans
+    with different payments per year align on time. The current loan runs until the
     refinance point, then the refinance loan takes over until it is paid
     off. Upfront costs are added at each loan's start. The "keep" total covers the current loan's
     full term; the refinance total covers both segments, so the two totals
