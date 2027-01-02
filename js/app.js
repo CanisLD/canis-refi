@@ -56,21 +56,22 @@ function monthlyPayment(loan) {
 }
 
 /**
- * Payment fields default to the calculated amortized payment. Until the
- * user edits a payment field themselves, it tracks the calculated value
- * as amount/rate/term/frequency change; once edited, their value stands.
- * Clearing the field returns it to the calculated default.
+ * Payment fields default to the calculated amortized payment, shown as
+ * the suggested input (placeholder). Until the user edits a payment
+ * field themselves, its value tracks the calculated payment as amount/
+ * rate/term/frequency change. Once edited, their value stands — and an
+ * emptied field stays empty and invalid, so it can be retyped, rather
+ * than refilling with the default.
  */
 function syncPaymentDefaults() {
   for (const prefix of ['current', 'refinance']) {
     const field = form.elements[prefix + 'Payment'];
-    if (field.dataset.custom === 'true' && field.value.trim() !== '') continue;
-    delete field.dataset.custom;
     const loan = readLoan(prefix);
     const { amount, interestRate, paymentFrequency, numberOfTerms } = loan.loanDetails;
-    if (amount > 0 && interestRate > 0 && paymentFrequency > 1 && numberOfTerms >= 1) {
-      field.value = calculatedPayment(loan).toFixed(2);
-    }
+    if (!(amount > 0 && interestRate > 0 && paymentFrequency > 1 && numberOfTerms >= 1)) continue;
+    const suggested = calculatedPayment(loan).toFixed(2);
+    field.placeholder = suggested;
+    if (field.dataset.custom !== 'true') field.value = suggested;
   }
 }
 
@@ -551,6 +552,30 @@ for (const button of document.querySelectorAll('.tabs button')) {
 }
 
 function render() {
+  const emptyPayments = ['current', 'refinance'].filter(
+    (prefix) => form.elements[prefix + 'Payment'].value.trim() === ''
+  );
+  for (const prefix of ['current', 'refinance']) {
+    const field = form.elements[prefix + 'Payment'];
+    const invalid = emptyPayments.includes(prefix);
+    field.setAttribute('aria-invalid', String(invalid));
+    field.setCustomValidity(
+      invalid ? `Enter a payment per period. Suggested: ${field.placeholder}` : ''
+    );
+  }
+  if (emptyPayments.length > 0) {
+    const suggestions = emptyPayments
+      .map((prefix) => {
+        const field = form.elements[prefix + 'Payment'];
+        const label = prefix === 'current' ? 'Current loan' : 'Refinance loan';
+        return `${label} payment is empty — suggested ${moneyExact.format(Number(field.placeholder))}.`;
+      })
+      .join(' ');
+    errorEl.hidden = false;
+    errorEl.textContent = suggestions;
+    return;
+  }
+
   const currentLoan = readLoan('current');
   const refinanceLoan = readLoan('refinance');
   const takeNth = Number(form.elements.takeNth.value);

@@ -88,3 +88,8 @@ footer { color: var(--muted); font-size: 0.88rem; margin-top: 2rem; max-width: 7
 .tab-panel table { margin-top: 0; }
 .tab-panel thead th { position: sticky; top: 0; background: var(--bg); }
 .tab-panel tfoot td { font-weight: 600; border-top: 2px solid var(--border); }
+
+input[aria-invalid="true"] { border-color: #c0392b; outline-color: #c0392b; }
+@media (prefers-color-scheme: dark) {
+  input[aria-invalid="true"] { border-color: #e57373; outline-color: #e57373; }
+}
